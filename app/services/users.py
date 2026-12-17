@@ -89,11 +89,9 @@ class UserService:
         session: AsyncSession, user: User, data: RegistrationData
     ) -> User:
         try:
-            # Relationships may be unloaded (for example right after get_or_create).
-            # Refresh them explicitly so no lazy IO happens outside the async context.
-            await session.refresh(user, ["photos", "filter"])
-
             # Re-validate in the service so handlers cannot bypass the rules.
+            # Validation runs before any session work so a bad payload never
+            # leaves a half-written transaction behind.
             first_name = validate_first_name(data.first_name)
             city = validate_city(data.city)
             interests = validate_interests(data.interests)
@@ -101,6 +99,10 @@ class UserService:
             validate_photo_count(len(data.photos))
             if data.birth_date > date.today():
                 raise ValidationError("Date of birth cannot be in the future.")
+
+            # Relationships may be unloaded (for example right after get_or_create).
+            # Refresh them explicitly so no lazy IO happens outside the async context.
+            await session.refresh(user, ["photos", "filter"])
 
             user.first_name = first_name
             user.birth_date = data.birth_date
@@ -129,7 +131,11 @@ class UserService:
             await session.commit()
             return user
         except Exception:
-            await session.rollback()
+            # Only roll back when the session actually did work. Rolling back a
+            # clean session would expire `user`, and the next attribute read
+            # would then trigger a lazy load outside the async context.
+            if session.sync_session.dirty or not session.sync_session.is_active:
+                await session.rollback()
             raise
 
     @staticmethod
@@ -168,7 +174,7 @@ class UserService:
 
     @staticmethod
     async def _set_photos(
-        session: AsyncSession, user: User, photos: list[dict]
+        session: AsyncSession, user: User, photos: list
     ) -> None:
         """Replace photos safely.
 
@@ -176,18 +182,20 @@ class UserService:
         unique constraint on (user_id, position) can fire depending on the
         unit-of-work ordering.
 
-        Each photo dict should contain: file_id, moderation_status, moderation_reason.
+        Entries may be a Telegram ``file_id`` string or a dict with a
+        ``file_id`` key. Photos are stored as-is: there is no AI verification
+        step, so new photos are recorded as approved.
         """
         if user.photos:
             user.photos.clear()
             await session.flush()
         for index, photo in enumerate(photos[:3]):
+            entry = {"file_id": photo} if isinstance(photo, str) else photo
             user.photos.append(
                 UserPhoto(
-                    file_id=photo["file_id"],
+                    file_id=entry["file_id"],
                     position=index,
-                    moderation_status=photo.get("moderation_status", "pending"),
-                    moderation_reason=photo.get("moderation_reason"),
+                    moderation_status="approved",
                 )
             )
 

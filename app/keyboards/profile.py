@@ -72,8 +72,8 @@ def edit_intentions_keyboard() -> InlineKeyboardMarkup:
 
 
 def edit_photos_keyboard(has_photo: bool) -> InlineKeyboardMarkup:
-    rows: list[list[Btn]] = []
-    if has_photo:
-        rows.append([Btn(text="✅ Save photos", callback_data="edit:photos_done")])
+    rows: list[list[Btn]] = [
+        [Btn(text="✅ Save photos", callback_data="edit:photos_done")],
+    ]
     rows.append([Btn(text="⬅️ Cancel", callback_data="edit:menu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)

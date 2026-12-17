@@ -301,7 +301,7 @@ async def cb_edit_photos(callback: CallbackQuery, state: FSMContext) -> None:
     await safe_edit(
         callback,
         "📸 <b>Update your photos</b>\n\n"
-        f"Send 1–{MAX_PHOTOS} new photos, one at a time. They will replace your current photos.\n"
+        f"Send up to {MAX_PHOTOS} new photos, one at a time. They will replace your current photos.\n"
         "Your first photo becomes your main photo.",
         edit_photos_keyboard(False),
     )

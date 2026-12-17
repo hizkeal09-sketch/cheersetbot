@@ -115,8 +115,9 @@ def validate_interests(values: list[str]) -> list[str]:
 
 
 def validate_photo_count(count: int) -> None:
-    if count < 1:
-        raise ValidationError("Add at least one photo.")
+    """Photos are optional (0 is fine) but capped at MAX_PHOTOS."""
+    if count < 0:
+        raise ValidationError("Invalid photo count.")
     if count > MAX_PHOTOS:
         raise ValidationError(f"You can add up to {MAX_PHOTOS} photos.")
 

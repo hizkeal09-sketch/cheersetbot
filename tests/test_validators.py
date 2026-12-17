@@ -76,10 +76,10 @@ def test_interests_are_filtered_and_deduplicated() -> None:
 
 
 def test_validate_photo_count() -> None:
+    # Photos are optional, so 0 is allowed.
+    validate_photo_count(0)
     validate_photo_count(1)
     validate_photo_count(3)
-    with pytest.raises(ValidationError):
-        validate_photo_count(0)
     with pytest.raises(ValidationError):
         validate_photo_count(4)
 

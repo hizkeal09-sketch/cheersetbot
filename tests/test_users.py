@@ -63,9 +63,18 @@ async def test_complete_registration_rejects_invalid_payload(session) -> None:
     user = await UserService.get_or_create(session, tg_user(1003))
     with pytest.raises(ValidationError):
         await UserService.complete_registration(
-            session, user, registration_data(photos=[])
+            session, user, registration_data(first_name="X")
         )
     assert user.is_registered is False
+
+
+async def test_complete_registration_allows_profile_without_photos(session) -> None:
+    user = await UserService.get_or_create(session, tg_user(1013))
+    user = await UserService.complete_registration(
+        session, user, registration_data(photos=[])
+    )
+    assert user.is_registered is True
+    assert await count(session, UserPhoto) == 0
 
 
 async def test_replace_photos_keeps_positions_unique(session) -> None:

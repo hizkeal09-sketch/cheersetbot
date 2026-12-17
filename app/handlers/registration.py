@@ -13,7 +13,6 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings
 from app.constants import (
     CITIES,
     GENDER_LABELS,
@@ -43,8 +42,6 @@ from app.keyboards.registration import (
     photos_keyboard,
     religion_keyboard,
 )
-from app.services.errors import CheersError
-from app.services.nvidia_ai import NVIDIAService
 from app.services.users import RegistrationData, UserService
 from app.states.forms import Registration
 from app.utils.render import answer_callback, safe_edit, send_profile_card
@@ -379,15 +376,14 @@ async def cb_intention(callback: CallbackQuery, state: FSMContext) -> None:
         callback,
         "📸 <b>Add your photos</b>\n\n"
         f"Send up to {MAX_PHOTOS} photos, one at a time. Your first photo is your main photo.\n"
-        "Clear face photos work best. No nudity or other people's photos, please.",
+        "Clear face photos work best. No nudity or other people's photos, please.\n\n"
+        "<i>Photos are optional — tap Continue whenever you're ready.</i>",
         photos_keyboard(False),
     )
 
 
 @router.message(StateFilter(Registration.photos), F.photo)
-async def msg_photo(
-    message: Message, state: FSMContext, settings: Settings
-) -> None:
+async def msg_photo(message: Message, state: FSMContext) -> None:
     if not message.photo:
         return
     data = await state.get_data()
@@ -396,46 +392,18 @@ async def msg_photo(
         await message.answer(f"📸 You already have {MAX_PHOTOS} photos. Tap <b>Continue</b>.")
         return
 
-    photo_file_id = message.photo[-1].file_id
-
-    # Moderate the photo with NVIDIA AI
-    nvidia = NVIDIAService(settings)
-    try:
-        # Get a public URL for the photo - we need to get file info from Telegram
-        file_info = await message.bot.get_file(photo_file_id)
-        file_url = f"https://api.telegram.org/file/bot{settings.bot_token.get_secret_value()}/{file_info.file_path}"
-
-        moderation = await nvidia.moderate_image(file_url)
-    except Exception:
-        moderation = None
-    finally:
-        await nvidia.close()
-
-    # Store photo with moderation status
-    photo_entry = {
-        "file_id": photo_file_id,
-        "moderation_status": moderation.is_safe if moderation else "pending",
-        "moderation_reason": moderation.reason if moderation else "AI moderation unavailable",
-        "needs_review": moderation.needs_review if moderation else True,
-    }
-    photos.append(photo_entry)
+    # Photos are stored as Telegram file_id references. No AI verification.
+    photos.append({"file_id": message.photo[-1].file_id})
     await state.update_data(photos=photos)
-
-    # Build response based on moderation result
-    if moderation and not moderation.is_safe:
-        status_text = f"⚠️ Photo flagged: {moderation.reason or 'Inappropriate content'}"
-        if moderation.needs_review:
-            status_text += "\nThis photo has been flagged for admin review."
-    elif moderation and moderation.needs_review:
-        status_text = "🔍 Photo sent for admin review."
-    else:
-        status_text = "✅ Photo approved."
 
     remaining = MAX_PHOTOS - len(photos)
     await message.answer(
-        f"{status_text}\n\n"
-        f"📸 Photo {len(photos)}/{MAX_PHOTOS} added."
-        + (f"\nSend another ({remaining} slot(s) left) or tap Continue." if remaining else "\nThat's the maximum — tap Continue."),
+        f"📸 Photo {len(photos)}/{MAX_PHOTOS} added.\n"
+        + (
+            f"Send another ({remaining} slot(s) left) or tap Continue."
+            if remaining
+            else "That's the maximum — tap Continue."
+        ),
         reply_markup=photos_keyboard(True),
     )
 
@@ -461,30 +429,14 @@ async def cb_photo_remove(callback: CallbackQuery, state: FSMContext) -> None:
 async def cb_photo_done(callback: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
     photos = list(data.get("photos", []))
-    
-    # Filter out rejected photos
-    approved_photos = [p for p in photos if p.get("moderation_status") != "rejected"]
-    rejected_count = len(photos) - len(approved_photos)
-    
-    if rejected_count > 0:
-        await state.update_data(photos=approved_photos)
-        photos = approved_photos
-    
+
     try:
         validate_photo_count(len(photos))
     except ValidationError as exc:
         await answer_callback(callback, str(exc), alert=True)
         return
-    
-    if rejected_count > 0:
-        await answer_callback(
-            callback,
-            f"{rejected_count} photo(s) rejected by AI moderation and removed.",
-            alert=True,
-        )
-    else:
-        await answer_callback(callback)
-    
+
+    await answer_callback(callback)
     await state.set_state(Registration.confirm)
     await safe_edit(callback, _preview(data), confirm_keyboard())
 
@@ -497,6 +449,9 @@ async def cb_confirm(
     user: User,
     bot: Bot,
 ) -> None:
+    # Acknowledge immediately so the user always gets feedback, even if the
+    # save step fails below.
+    await answer_callback(callback, "⏳ Saving your profile…")
     try:
         data = await state.get_data()
         birth_date = date.fromisoformat(data["birth_date"])

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 
-from aiogram.exceptions import TelegramAPIError
 from aiogram.types import ErrorEvent
 
 logger = logging.getLogger(__name__)

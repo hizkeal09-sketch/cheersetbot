@@ -125,7 +125,7 @@ Inline checkboxes, up to 8 selections from: Coffee, Music, Travel, Movies, Books
 Inline keyboard: Serious relationship / Long-term partner / New friendships / Casual dating / Marriage-minded / Still figuring it out.
 
 ### Step 10 — Photos
-User sends up to 3 photos, one at a time. First photo is the main photo.
+Photos are optional. The user may send up to 3 photos, one at a time; the first photo becomes the main photo. The **Continue** button is always available, so a profile can be created with zero photos. Photos are stored as Telegram `file_id` references and are shown as-is — there is no AI image analysis or automatic approval step.
 
 ### Step 11 — Confirm
 Preview screen shows: name, age, city, gender, religion, intention, bio, interests, photo count. User taps "🎉 Create my profile" to go live.

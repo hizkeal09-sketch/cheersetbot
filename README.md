@@ -33,7 +33,7 @@ like, and every member can report, block, pause, or delete their account.
 
 **Onboarding and profiles**
 - Mandatory 18+ confirmation plus date-of-birth validation.
-- Name, date of birth, gender, **religion (Orthodox / Muslim / Catholic / Protestant)**, dating preference, city, optional location, bio, interests, relationship intention, and up to 3 photos.
+- Name, date of birth, gender, **religion (Orthodox / Muslim / Catholic / Protestant)**, dating preference, city, optional location, bio, interests, relationship intention, and up to 3 photos (photos are optional and are not AI-verified).
 - Preview and confirmation before a profile goes live.
 - Edit profile, manage photos, change preferences, pause/reactivate, or permanently delete the account.
 

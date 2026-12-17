@@ -82,9 +82,10 @@ def intention_keyboard() -> InlineKeyboardMarkup:
 
 
 def photos_keyboard(has_photo: bool) -> InlineKeyboardMarkup:
-    rows: list[list[Btn]] = []
+    rows: list[list[Btn]] = [
+        [Btn(text="✅ Continue", callback_data="reg:photo_done")],
+    ]
     if has_photo:
-        rows.append([Btn(text="✅ Continue", callback_data="reg:photo_done")])
         rows.append([Btn(text="🗑 Remove last photo", callback_data="reg:photo_remove")])
     rows.append([Btn(text="⬅️ Back", callback_data="reg:back:intention")])
     rows.append([Btn(text="✖️ Cancel", callback_data="reg:cancel")])
