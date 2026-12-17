@@ -33,7 +33,8 @@ def onboarding_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [Btn(text="✅ I'm 18 or older — let's go", callback_data="reg:age_ok")],
-            [Btn(text="🔒 Privacy & safety", callback_data="reg:privacy")],
+            [Btn(text="🔒 Privacy Policy", callback_data="reg:privacy")],
+            [Btn(text="📋 Terms of Service", callback_data="reg:terms")],
             [Btn(text="❓ Help", callback_data="menu:help")],
         ]
     )

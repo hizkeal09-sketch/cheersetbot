@@ -15,16 +15,19 @@ from app.database.models import User
 from app.keyboards.common import remove_reply_keyboard
 from app.keyboards.settings import (
     blocked_list_keyboard,
+    consent_keyboard,
     delete_confirm_keyboard,
     delete_warning_keyboard,
     privacy_keyboard,
     settings_keyboard,
 )
+from app.policies import PRIVACY_POLICY_TEXT
 from app.services.errors import CheersError
 from app.services.moderation import ModerationService
 from app.services.users import UserService
 from app.states.forms import DeleteAccount
 from app.utils.render import answer_callback, safe_edit
+from app.utils.time import utcnow
 
 router = Router(name="settings")
 
@@ -152,10 +155,71 @@ async def cb_resume(
 
 @router.callback_query(F.data == "set:privacy")
 async def cb_privacy(callback: CallbackQuery) -> None:
-    from app.handlers.common import PRIVACY_TEXT
-
     await answer_callback(callback)
-    await safe_edit(callback, PRIVACY_TEXT, privacy_keyboard())
+    await safe_edit(callback, PRIVACY_POLICY_TEXT, privacy_keyboard())
+
+
+@router.callback_query(F.data == "set:consent")
+async def cb_consent(
+    callback: CallbackQuery, user: User, session: AsyncSession
+) -> None:
+    """Show privacy & consent status and allow consent withdrawal."""
+    await answer_callback(callback)
+    terms_status = (
+        f"✅ Accepted v{user.terms_version} on {user.terms_accepted_at:%d %b %Y}"
+        if user.terms_version and user.terms_accepted_at
+        else "❌ Not accepted"
+    )
+    sensitive_status = (
+        f"✅ Given on {user.sensitive_data_consent_at:%d %b %Y}"
+        if user.sensitive_data_consent and user.sensitive_data_consent_at
+        else "❌ Not given"
+    )
+    withdrawn = (
+        f"Withdrawn on {user.consent_withdrawn_at:%d %b %Y}"
+        if user.consent_withdrawn_at
+        else "Not withdrawn"
+    )
+    await safe_edit(
+        callback,
+        "🛡 <b>Privacy &amp; Consent</b>\n\n"
+        f"📋 Terms of Service: {terms_status}\n"
+        f"🛡 Sensitive data consent: {sensitive_status}\n"
+        f"🔄 Consent status: {withdrawn}\n\n"
+        "Withdrawing consent means you can no longer use Cheers Dating. "
+        "You can re-accept at any time via /start.\n\n"
+        "Read the full documents:\n"
+        "🔒 /privacy · 📋 /terms",
+        consent_keyboard(
+            has_consent=bool(user.terms_version and user.terms_accepted_at),
+            is_withdrawn=bool(user.consent_withdrawn_at),
+        ),
+    )
+
+
+@router.callback_query(F.data == "set:withdraw_consent")
+async def cb_withdraw_consent(
+    callback: CallbackQuery, session: AsyncSession, user: User
+) -> None:
+    """Withdraw all consent. User must re-accept to use the bot again."""
+    await answer_callback(callback)
+    user.consent_withdrawn_at = utcnow()
+    session.add(user)
+    await session.commit()
+    await safe_edit(
+        callback,
+        "🔄 <b>Consent withdrawn.</b>\n\n"
+        "You can no longer use Cheers Dating until you re-accept the "
+        "Terms of Service and sensitive data consent.\n\n"
+        "Tap /start to re-accept.\n"
+        "Use /deleteaccount to permanently erase your data.",
+        InlineKeyboardMarkup(
+            inline_keyboard=[
+                [Btn(text="🗑 Delete account", callback_data="set:delete")],
+                [Btn(text="⚙️ Settings", callback_data="menu:settings")],
+            ]
+        ),
+    )
 
 
 @router.callback_query(F.data == "set:language")

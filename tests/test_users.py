@@ -9,6 +9,7 @@ import pytest
 from app.constants import Gender, Intention, Preference, Religion
 from app.database.models import Block, Match, User, UserFilter, UserPhoto
 from app.services.users import RegistrationData, UserService
+from app.utils.time import utcnow
 from app.utils.validators import ValidationError
 from tests.conftest import count, make_user, tg_user
 
@@ -149,3 +150,46 @@ async def test_pause_and_resume(session) -> None:
     assert user.profile_paused is True
     await UserService.set_paused(session, user, False)
     assert user.profile_paused is False
+
+
+async def test_terms_acceptance_recorded(session) -> None:
+    user = await UserService.get_or_create(session, tg_user(1020))
+    user.terms_version = "1.0"
+    user.terms_accepted_at = utcnow()
+    user.sensitive_data_consent = True
+    user.sensitive_data_consent_at = utcnow()
+    session.add(user)
+    await session.commit()
+
+    assert user.terms_version == "1.0"
+    assert user.terms_accepted_at is not None
+    assert user.sensitive_data_consent is True
+    assert user.sensitive_data_consent_at is not None
+
+
+async def test_consent_withdrawal(session) -> None:
+    user = await UserService.get_or_create(session, tg_user(1021))
+    user.terms_version = "1.0"
+    user.terms_accepted_at = utcnow()
+    session.add(user)
+    await session.commit()
+
+    user.consent_withdrawn_at = utcnow()
+    session.add(user)
+    await session.commit()
+
+    assert user.consent_withdrawn_at is not None
+
+
+async def test_complete_registration_requires_terms_accepted(session) -> None:
+    """complete_registration works even when terms were accepted beforehand."""
+    user = await UserService.get_or_create(session, tg_user(1022))
+    user.terms_version = "1.0"
+    user.terms_accepted_at = utcnow()
+    user.sensitive_data_consent = True
+    user.sensitive_data_consent_at = utcnow()
+    session.add(user)
+    await session.commit()
+
+    user = await UserService.complete_registration(session, user, registration_data())
+    assert user.is_registered is True

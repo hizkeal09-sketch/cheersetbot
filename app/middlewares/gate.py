@@ -34,6 +34,46 @@ class RegistrationGateMiddleware(BaseMiddleware):
         tg_user = data.get("event_from_user")
         if user is None or tg_user is None:
             return await handler(event, data)
+
+        # If consent was withdrawn, restrict to policy re-acceptance and
+        # account deletion only. Registered users must re-accept before
+        # using dating features again.
+        if user.consent_withdrawn_at is not None:
+            allowed_commands = {"/start", "/help", "/cancel", "/privacy", "/terms", "/deleteaccount"}
+            allowed_callbacks = {
+                "reg:age_ok",
+                "reg:terms_accept",
+                "reg:sensitive_consent",
+                "reg:terms_continue",
+                "reg:privacy",
+                "reg:terms",
+                "menu:home",
+                "menu:settings",
+            }
+            if isinstance(event, Message):
+                text = (event.text or "").strip()
+                if text.startswith("/"):
+                    command = text.split(maxsplit=1)[0].split("@")[0].lower()
+                    if command in allowed_commands:
+                        return await handler(event, data)
+            if isinstance(event, CallbackQuery):
+                cb_data = event.data or ""
+                if cb_data.startswith(("reg:", "menu:")) and cb_data in allowed_callbacks:
+                    return await handler(event, data)
+            text = (
+                "🔄 Your consent was previously withdrawn. "
+                "Please review and accept the policies again to continue.\n\n"
+                "Tap /start to restart."
+            )
+            try:
+                if isinstance(event, CallbackQuery):
+                    await event.answer("Please re-accept the policies to continue.", show_alert=True)
+                elif isinstance(event, Message):
+                    await event.answer(text)
+            except TelegramBadRequest:
+                pass
+            return None
+
         if user.is_registered or tg_user.id in self.settings.admin_id_list:
             return await handler(event, data)
 

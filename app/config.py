@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     rate_limit_events: int = Field(default=12, ge=1, le=1_000)
     rate_limit_window_seconds: int = Field(default=10, ge=1, le=3_600)
 
+    # Policy versions. Override via environment variables to update the
+    # required policy version without changing application code.
+    privacy_policy_version: str = "1.0"
+    terms_of_service_version: str = "1.0"
+
     @field_validator("log_level")
     @classmethod
     def _valid_log_level(cls, value: str) -> str:

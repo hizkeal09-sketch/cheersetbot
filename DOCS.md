@@ -94,40 +94,45 @@ Cheers Dating is a privacy-first Telegram dating bot for adults 18+ in Ethiopia.
 
 The bot enforces a strict 18+ onboarding. Users cannot access dating features until registration is complete.
 
-### Step 1 — Age Confirmation
-User sends `/start`. Bot replies with privacy notice and a "✅ I'm 18 — continue" button.
+### Step 0 — Policy Acceptance (mandatory, before registration)
+User sends `/start`. Bot shows welcome text with links to Privacy Policy (`/privacy`) and Terms of Service (`/terms`).
+After confirming 18+, the user must explicitly:
+1. Accept the Terms of Service (current version shown), and
+2. Give separate consent to processing of sensitive personal data (religion, profile details used for matching).
+Both choices are recorded in the database with the policy version, Telegram user ID, and acceptance timestamp.
+Users who previously withdrew consent must re-accept before continuing.
 
-### Step 2 — First Name
+### Step 1 — First Name
 User sends their first name (2–32 characters).
 
-### Step 3 — Date of Birth
+### Step 2 — Date of Birth
 User sends DOB as `DD/MM/YYYY` (e.g. `14/02/1996`).
 - Must be 18 or older
 - Future dates are rejected
 - Exact birth date is never shown to others — only age
 
-### Step 4 — Gender
+### Step 3 — Gender
 Inline keyboard: 👨 Man / 👩 Woman
 
-### Step 5 — Religion
+### Step 4 — Religion
 Inline keyboard: 🇪🇹 Orthodox / 🕌 Muslim / ⛪ Catholic / ✝️ Protestant
 
-### Step 6 — City
+### Step 5 — City
 Inline keyboard of Ethiopian cities (Addis Ababa, Adama, Bahir Dar, Hawassa, Gondar, Mekelle, Dire Dawa, Jimma, Bishoftu, Jijiga, Shashamane, Arba Minch, Harar, Dessie, Nekemte) plus "🌍 Other city" for custom entry.
 
-### Step 7 — Bio
+### Step 6 — Bio
 Free text (10–500 characters). No phone numbers, usernames, or links. Can be skipped.
 
-### Step 8 — Interests
+### Step 7 — Interests
 Inline checkboxes, up to 8 selections from: Coffee, Music, Travel, Movies, Books, Fitness, Cooking, Nature, Football, Art, Tech, Dancing.
 
-### Step 9 — Intention
+### Step 8 — Intention
 Inline keyboard: Serious relationship / Long-term partner / New friendships / Casual dating / Marriage-minded / Still figuring it out.
 
-### Step 10 — Photos
+### Step 9 — Photos
 Photos are optional. The user may send up to 3 photos, one at a time; the first photo becomes the main photo. The **Continue** button is always available, so a profile can be created with zero photos. Photos are stored as Telegram `file_id` references and are shown as-is — there is no AI image analysis or automatic approval step.
 
-### Step 11 — Confirm
+### Step 10 — Confirm
 Preview screen shows: name, age, city, gender, religion, intention, bio, interests, photo count. User taps "🎉 Create my profile" to go live.
 
 ### Back Button
@@ -294,6 +299,8 @@ All settings are read from `.env` (or real environment variables, which take pre
 | `SETUP_TOKEN` | — | Bearer token to protect `POST /api/setup` (webhook registration). |
 | `CRON_SECRET` | — | Bearer token to protect `POST /api/cron/broadcast`. |
 | `BROADCAST_INLINE_SECONDS` | `20` | Max seconds a broadcast slice runs inline on Vercel. |
+| `PRIVACY_POLICY_VERSION` | `1.0` | Current Privacy Policy version. Changing prompts re-acceptance. |
+| `TERMS_OF_SERVICE_VERSION` | `1.0` | Current Terms of Service version. Changing prompts re-acceptance. |
 
 Daily counters reset at midnight in `APP_TIMEZONE`.
 
@@ -481,6 +488,14 @@ All admin actions (ban, unban, report resolve/dismiss, premium grant/revoke, bro
 - **Account deletion.** `/deleteaccount` removes the profile, photos, likes, matches, messages, blocks, reports involving the account, and daily usage via database cascades. Admin audit entries are retained with the target user reference cleared, so moderation decisions remain accountable.
 - **Age gate.** Users must confirm 18+ and submit a valid adult date of birth. This is self-attestation, not government ID verification; add identity verification if your jurisdiction or risk model requires it.
 - **Photos** are stored as Telegram `file_id` references, not downloaded to the server. Telegram hosts the media under its own retention rules.
+
+### Privacy Policy & Terms of Service
+
+- **Accessible documents.** Privacy Policy (`/privacy`) and Terms of Service (`/terms`) are linked in the welcome text and available as commands.
+- **Mandatory acceptance.** Users must accept the Terms of Service before registration. A separate consent is required for processing of sensitive personal data (e.g. religion used for matching).
+- **Consent tracking.** The database records policy version, Telegram user ID, and acceptance timestamp for both consents. Consent can be withdrawn in Settings → Privacy & consent; withdrawn consent blocks further use until re-accepted via `/start`.
+- **Policy versions.** `PRIVACY_POLICY_VERSION` and `TERMS_OF_SERVICE_VERSION` are configured via environment variables. Changing a version prompts existing users to re-accept on next `/start`.
+- **No AI photo checking.** Photos are stored as-is with no image analysis, classification, or approval workflow.
 
 Report suspected abuse to your configured `SUPPORT_CONTACT`. In an emergency, contact local authorities.
 

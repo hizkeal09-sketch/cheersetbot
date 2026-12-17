@@ -113,6 +113,22 @@ class User(TimestampMixin, Base):
         sa.DateTime(timezone=True), index=True
     )
 
+    # Policy consent tracking. Existing rows keep NULL/defaults; no existing
+    # data is modified by adding these nullable / defaulted columns.
+    terms_version: Mapped[str | None] = mapped_column(sa.String(32), nullable=True)
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    sensitive_data_consent: Mapped[bool] = mapped_column(
+        sa.Boolean, default=False, server_default=sa.false(), nullable=False
+    )
+    sensitive_data_consent_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+    consent_withdrawn_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
+
     photos: Mapped[list[UserPhoto]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",

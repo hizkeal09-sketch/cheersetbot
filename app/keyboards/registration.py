@@ -122,3 +122,34 @@ def phone_back_keyboard() -> InlineKeyboardMarkup:
             [Btn(text="✖️ Cancel", callback_data="reg:cancel")],
         ]
     )
+
+
+def terms_acceptance_keyboard(
+    *,
+    terms_accepted: bool,
+    sensitive_consent: bool,
+    terms_version: str,
+    privacy_version: str,
+) -> InlineKeyboardMarkup:
+    terms_mark = "✅" if terms_accepted else "☐"
+    sensitive_mark = "✅" if sensitive_consent else "☐"
+    both_accepted = terms_accepted and sensitive_consent
+    rows: list[list[Btn]] = [
+        [
+            Btn(
+                text=f"{terms_mark} I accept the Terms of Service (v{terms_version})",
+                callback_data="reg:terms_accept",
+            )
+        ],
+        [
+            Btn(
+                text=f"{sensitive_mark} I consent to sensitive data processing",
+                callback_data="reg:sensitive_consent",
+            )
+        ],
+    ]
+    if both_accepted:
+        rows.append([Btn(text="🚀 Continue to registration", callback_data="reg:terms_continue")])
+    rows.append([Btn(text="⬅️ Back", callback_data="menu:home")])
+    rows.append([Btn(text="✖️ Cancel", callback_data="reg:cancel")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)

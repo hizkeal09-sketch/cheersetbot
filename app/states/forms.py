@@ -4,6 +4,7 @@ from aiogram.fsm.state import State, StatesGroup
 
 
 class Registration(StatesGroup):
+    terms = State()
     first_name = State()
     dob = State()
     gender = State()

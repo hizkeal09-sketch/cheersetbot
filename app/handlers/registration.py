@@ -41,6 +41,13 @@ from app.keyboards.registration import (
     phone_keyboard,
     photos_keyboard,
     religion_keyboard,
+    terms_acceptance_keyboard,
+)
+from app.policies import (
+    PRIVACY_POLICY_TEXT,
+    TERMS_OF_SERVICE_TEXT,
+    privacy_policy_version,
+    terms_of_service_version,
 )
 from app.services.users import RegistrationData, UserService
 from app.states.forms import Registration
@@ -62,6 +69,7 @@ router = Router(name="registration")
 def _privacy_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [InlineKeyboardButton(text="📋 Terms of Service", callback_data="reg:terms")],
             [InlineKeyboardButton(text="✅ I'm 18 — continue", callback_data="reg:age_ok")],
             [InlineKeyboardButton(text="⬅️ Back", callback_data="menu:home")],
         ]
@@ -94,12 +102,110 @@ def _preview(data: dict) -> str:
     )
 
 
+def _terms_acceptance_text(
+    terms_accepted: bool,
+    sensitive_consent: bool,
+    terms_version: str,
+    privacy_version: str,
+) -> str:
+    terms_mark = "✅" if terms_accepted else "☐"
+    sensitive_mark = "✅" if sensitive_consent else "☐"
+    return (
+        "📋 <b>Terms &amp; Consent</b>\n\n"
+        "Before creating your profile, please review and accept:\n\n"
+        f"{terms_mark} <b>I accept the Terms of Service</b> (v{terms_version})\n"
+        f"{sensitive_mark} <b>I consent to processing of sensitive personal data</b>\n"
+        "(religion and other profile details used for matching)\n\n"
+        f"🔒 <a href=\"tg://resolve?domain=Yenefekirbot\">Privacy Policy</a> (v{privacy_version})\n"
+        "📋 <a href=\"tg://resolve?domain=Yenefekirbot\">Terms of Service</a>\n\n"
+        "Use /privacy and /terms to read the full documents.\n"
+        "Both checkboxes must be selected before continuing."
+    )
+
+
+async def _show_terms_acceptance(
+    callback: CallbackQuery, state: FSMContext
+) -> None:
+    data = await state.get_data()
+    await safe_edit(
+        callback,
+        _terms_acceptance_text(
+            data.get("terms_accepted", False),
+            data.get("sensitive_data_consent", False),
+            terms_of_service_version(),
+            privacy_policy_version(),
+        ),
+        terms_acceptance_keyboard(
+            terms_accepted=data.get("terms_accepted", False),
+            sensitive_consent=data.get("sensitive_data_consent", False),
+            terms_version=terms_of_service_version(),
+            privacy_version=privacy_policy_version(),
+        ),
+    )
+
+
+@router.callback_query(F.data == "reg:terms_accept")
+async def cb_terms_accept(callback: CallbackQuery, state: FSMContext) -> None:
+    """Record acceptance of the Terms of Service in FSM data."""
+    await answer_callback(callback)
+    await state.update_data(terms_accepted=True)
+    await _show_terms_acceptance(callback, state)
+
+
+@router.callback_query(F.data == "reg:sensitive_consent")
+async def cb_sensitive_consent(callback: CallbackQuery, state: FSMContext) -> None:
+    """Record separate consent for processing of sensitive personal data."""
+    await answer_callback(callback)
+    await state.update_data(sensitive_data_consent=True)
+    await _show_terms_acceptance(callback, state)
+
+
+@router.callback_query(F.data == "reg:terms_continue")
+async def cb_terms_continue(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession, user: User
+) -> None:
+    """Check both consents are given, record to database, and proceed to registration."""
+    await answer_callback(callback)
+    data = await state.get_data()
+    if not data.get("terms_accepted"):
+        await callback.answer(
+            "Please accept the Terms of Service before continuing.", show_alert=True
+        )
+        return
+    if not data.get("sensitive_data_consent"):
+        await callback.answer(
+            "Please consent to processing of sensitive personal data before continuing.",
+            show_alert=True,
+        )
+        return
+
+    # Record policy acceptance in the database.
+    user.terms_version = terms_of_service_version()
+    user.terms_accepted_at = utcnow()
+    user.sensitive_data_consent = True
+    user.sensitive_data_consent_at = utcnow()
+    session.add(user)
+    await session.commit()
+
+    await state.set_state(Registration.first_name)
+    await safe_edit(
+        callback,
+        "🎉 <b>You're in!</b>\n\n"
+        "First things first: what should people call you?\n"
+        "Send your first name (2–32 characters).",
+    )
+
+
 @router.callback_query(F.data == "reg:privacy")
 async def cb_privacy(callback: CallbackQuery) -> None:
-    from app.handlers.common import PRIVACY_TEXT
-
     await answer_callback(callback)
-    await safe_edit(callback, PRIVACY_TEXT, _privacy_keyboard())
+    await safe_edit(callback, PRIVACY_POLICY_TEXT, _privacy_keyboard())
+
+
+@router.callback_query(F.data == "reg:terms")
+async def cb_terms(callback: CallbackQuery) -> None:
+    await answer_callback(callback)
+    await safe_edit(callback, TERMS_OF_SERVICE_TEXT, _privacy_keyboard())
 
 
 @router.callback_query(F.data == "reg:age_ok")
@@ -115,15 +221,26 @@ async def cb_age_ok(
         )
         return
 
+    # If consent was previously withdrawn, require re-acceptance.
+    if user.consent_withdrawn_at is not None:
+        await safe_edit(
+            callback,
+            "🔄 Your consent was previously withdrawn. "
+            "Please review and accept the policies again to continue.",
+            terms_acceptance_keyboard(
+                terms_accepted=False,
+                sensitive_consent=False,
+                terms_version=terms_of_service_version(),
+                privacy_version=privacy_policy_version(),
+            ),
+        )
+        await state.set_state(Registration.terms)
+        return
+
     await state.clear()
     await state.update_data(consent_at=utcnow().isoformat())
-    await state.set_state(Registration.first_name)
-    await safe_edit(
-        callback,
-        "🎉 <b>You're in!</b>\n\n"
-        "First things first: what should people call you?\n"
-        "Send your first name (2–32 characters).",
-    )
+    await state.set_state(Registration.terms)
+    await _show_terms_acceptance(callback, state)
 
 
 @router.message(StateFilter(Registration.first_name), F.text)
@@ -452,6 +569,17 @@ async def cb_confirm(
     # Acknowledge immediately so the user always gets feedback, even if the
     # save step fails below.
     await answer_callback(callback, "⏳ Saving your profile…")
+
+    # Terms must have been accepted before a profile can be created.
+    if not user.terms_version or not user.terms_accepted_at:
+        await answer_callback(
+            callback,
+            "You must accept the Terms of Service before creating your profile. "
+            "Tap /start to re-accept.",
+            alert=True,
+        )
+        return
+
     try:
         data = await state.get_data()
         birth_date = date.fromisoformat(data["birth_date"])

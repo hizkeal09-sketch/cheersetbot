@@ -10,6 +10,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from app.config import Settings
 from app.database.models import User
 from app.keyboards.common import main_menu, onboarding_keyboard, remove_reply_keyboard
+from app.policies import PRIVACY_POLICY_TEXT, TERMS_OF_SERVICE_TEXT
 from app.states.forms import ChatStates, DeleteAccount
 from app.utils.render import safe_edit
 
@@ -23,6 +24,9 @@ WELCOME_TEXT = (
     "• 💌 You only chat after a mutual match\n"
     "• 🛡 Report or block anyone at any time\n"
     "• 🍻 A friendly, adults-only (18+) community\n\n"
+    "<b>Before you continue, please read our policies:</b>\n"
+    "🔒 <b>Privacy Policy</b> — /privacy\n"
+    "📋 <b>Terms of Service</b> — /terms\n\n"
     "<b>Are you 18 or older?</b>"
 )
 
@@ -95,7 +99,12 @@ def home_only_keyboard() -> InlineKeyboardMarkup:
 
 @router.message(Command("privacy"))
 async def cmd_privacy(message: Message) -> None:
-    await message.answer(PRIVACY_TEXT)
+    await message.answer(PRIVACY_POLICY_TEXT)
+
+
+@router.message(Command("terms"))
+async def cmd_terms(message: Message) -> None:
+    await message.answer(TERMS_OF_SERVICE_TEXT)
 
 
 @router.message(Command("cancel"))

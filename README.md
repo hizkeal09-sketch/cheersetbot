@@ -301,6 +301,8 @@ Daily counters reset at midnight in `APP_TIMEZONE`.
 | --- | --- |
 | `/start` | Welcome screen and main menu. |
 | `/help` | Help, safety guidance, and privacy notes. |
+| `/privacy` | Show the full Privacy Policy. |
+| `/terms` | Show the full Terms of Service. |
 | `/profile` | View your profile as others see it. |
 | `/editprofile` | Edit profile fields and photos. |
 | `/discover` | Show the next compatible profile. |

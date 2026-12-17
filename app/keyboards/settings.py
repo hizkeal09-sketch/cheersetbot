@@ -23,7 +23,7 @@ def settings_keyboard(user: User) -> InlineKeyboardMarkup:
             [pause_button],
             [
                 Btn(text="🚫 Blocked users", callback_data="set:blocked"),
-                Btn(text="🔒 Privacy", callback_data="set:privacy"),
+                Btn(text="🔒 Privacy & consent", callback_data="set:consent"),
             ],
             [
                 Btn(text="👑 Premium", callback_data="menu:premium"),
@@ -42,6 +42,25 @@ def privacy_keyboard() -> InlineKeyboardMarkup:
             [Btn(text="🏠 Main menu", callback_data="menu:home")],
         ]
     )
+
+
+def consent_keyboard(*, has_consent: bool, is_withdrawn: bool) -> InlineKeyboardMarkup:
+    rows: list[list[Btn]] = []
+    if is_withdrawn:
+        rows.append(
+            [Btn(text="🔄 Re-accept policies", callback_data="reg:age_ok")]
+        )
+    elif has_consent:
+        rows.append(
+            [Btn(text="🔄 Withdraw consent", callback_data="set:withdraw_consent")]
+        )
+    else:
+        rows.append(
+            [Btn(text="📋 Accept policies", callback_data="reg:age_ok")]
+        )
+    rows.append([Btn(text="⬅️ Back to settings", callback_data="set:back")])
+    rows.append([Btn(text="🏠 Main menu", callback_data="menu:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def blocked_list_keyboard(users: list[User]) -> InlineKeyboardMarkup:
