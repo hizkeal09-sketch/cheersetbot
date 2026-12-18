@@ -35,6 +35,7 @@ def religion_keyboard() -> InlineKeyboardMarkup:
     rows = _chunks(
         [(label, f"reg:religion:{religion.value}") for religion, label in RELIGION_LABELS.items()]
     )
+    rows.append([Btn(text="⬜ Prefer not to say", callback_data="reg:religion:skip")])
     rows.append([Btn(text="⬅️ Back", callback_data="reg:back:gender")])
     rows.append([Btn(text="✖️ Cancel", callback_data="reg:cancel")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -127,13 +128,15 @@ def phone_back_keyboard() -> InlineKeyboardMarkup:
 def terms_acceptance_keyboard(
     *,
     terms_accepted: bool,
+    privacy_accepted: bool,
     sensitive_consent: bool,
     terms_version: str,
     privacy_version: str,
 ) -> InlineKeyboardMarkup:
     terms_mark = "✅" if terms_accepted else "☐"
+    privacy_mark = "✅" if privacy_accepted else "☐"
     sensitive_mark = "✅" if sensitive_consent else "☐"
-    both_accepted = terms_accepted and sensitive_consent
+    all_accepted = terms_accepted and privacy_accepted and sensitive_consent
     rows: list[list[Btn]] = [
         [
             Btn(
@@ -143,12 +146,18 @@ def terms_acceptance_keyboard(
         ],
         [
             Btn(
+                text=f"{privacy_mark} I accept the Privacy Policy (v{privacy_version})",
+                callback_data="reg:privacy_accept",
+            )
+        ],
+        [
+            Btn(
                 text=f"{sensitive_mark} I consent to sensitive data processing",
                 callback_data="reg:sensitive_consent",
             )
         ],
     ]
-    if both_accepted:
+    if all_accepted:
         rows.append([Btn(text="🚀 Continue to registration", callback_data="reg:terms_continue")])
     rows.append([Btn(text="⬅️ Back", callback_data="menu:home")])
     rows.append([Btn(text="✖️ Cancel", callback_data="reg:cancel")])

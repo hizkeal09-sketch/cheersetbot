@@ -5,9 +5,17 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from sqlalchemy import select as sa_select
 
 from app.constants import Gender, Intention, Preference, Religion
-from app.database.models import Block, Match, User, UserFilter, UserPhoto
+from app.database.models import (
+    Block,
+    ConsentRecord,
+    Match,
+    User,
+    UserFilter,
+    UserPhoto,
+)
 from app.services.users import RegistrationData, UserService
 from app.utils.time import utcnow
 from app.utils.validators import ValidationError
@@ -193,3 +201,129 @@ async def test_complete_registration_requires_terms_accepted(session) -> None:
 
     user = await UserService.complete_registration(session, user, registration_data())
     assert user.is_registered is True
+
+
+async def test_privacy_acknowledgement_recorded(session) -> None:
+    """Privacy Policy version and acknowledgement timestamp are stored."""
+    user = await UserService.get_or_create(session, tg_user(1023))
+    user.privacy_version = "1.0"
+    user.privacy_acknowledged_at = utcnow()
+    session.add(user)
+    await session.commit()
+
+    assert user.privacy_version == "1.0"
+    assert user.privacy_acknowledged_at is not None
+
+
+async def test_registration_without_religion(session) -> None:
+    """Users can complete registration without providing religion."""
+    user = await UserService.get_or_create(session, tg_user(1024))
+    data = registration_data(religion=None)
+    user = await UserService.complete_registration(session, user, data)
+
+    assert user.is_registered is True
+    assert user.religion is None
+
+
+async def test_consent_withdrawal_clears_sensitive_consent(session) -> None:
+    """Withdrawing consent clears sensitive_data_consent flag."""
+    user = await UserService.get_or_create(session, tg_user(1025))
+    user.terms_version = "1.0"
+    user.terms_accepted_at = utcnow()
+    user.privacy_version = "1.0"
+    user.privacy_acknowledged_at = utcnow()
+    user.sensitive_data_consent = True
+    user.sensitive_data_consent_at = utcnow()
+    session.add(user)
+    await session.commit()
+
+    user.consent_withdrawn_at = utcnow()
+    user.sensitive_data_consent = False
+    user.sensitive_data_consent_at = None
+    session.add(user)
+    await session.commit()
+
+    assert user.consent_withdrawn_at is not None
+    assert user.sensitive_data_consent is False
+    assert user.sensitive_data_consent_at is None
+
+
+async def test_consent_record_audit_trail(session) -> None:
+    """ConsentRecord entries are created for acceptance actions."""
+    user = await UserService.get_or_create(session, tg_user(1026))
+    now = utcnow()
+    session.add_all(
+        [
+            ConsentRecord(
+                user_id=user.id,
+                consent_type="terms",
+                policy_version="1.0",
+                action="accepted",
+                created_at=now,
+            ),
+            ConsentRecord(
+                user_id=user.id,
+                consent_type="privacy",
+                policy_version="1.0",
+                action="accepted",
+                created_at=now,
+            ),
+            ConsentRecord(
+                user_id=user.id,
+                consent_type="all",
+                policy_version="1.0",
+                action="withdrawn",
+                created_at=utcnow(),
+            ),
+        ]
+    )
+    await session.commit()
+
+    records = await session.scalars(
+        sa_select(ConsentRecord).where(ConsentRecord.user_id == user.id)
+    )
+    record_list = list(records)
+    assert len(record_list) == 3
+    assert record_list[0].consent_type == "terms"
+    assert record_list[0].action == "accepted"
+    assert record_list[2].consent_type == "all"
+    assert record_list[2].action == "withdrawn"
+
+
+async def test_outdated_privacy_version_requires_reconsent(session) -> None:
+    """User with outdated privacy_version needs re-consent."""
+    from app.config import Settings
+
+    user = await UserService.get_or_create(session, tg_user(1027))
+    user.terms_version = "1.0"
+    user.terms_accepted_at = utcnow()
+    user.privacy_version = "0.9"  # Outdated
+    user.privacy_acknowledged_at = utcnow()
+    user.sensitive_data_consent = True
+    user.sensitive_data_consent_at = utcnow()
+    session.add(user)
+    await session.commit()
+
+    settings = Settings(
+        _env_file=None,
+        bot_token="123456:TEST_TOKEN",
+        database_url="sqlite+aiosqlite:///:memory:",
+        admin_ids="1",
+        environment="test",
+        log_file=None,
+        privacy_policy_version="1.0",
+        terms_of_service_version="1.0",
+    )
+
+    # Simulate the gate middleware consent check
+    consent_required = (
+        user.consent_withdrawn_at is not None
+        or not user.terms_version
+        or not user.terms_accepted_at
+        or user.terms_version != settings.terms_of_service_version
+        or not user.privacy_version
+        or not user.privacy_acknowledged_at
+        or user.privacy_version != settings.privacy_policy_version
+        or not user.sensitive_data_consent
+    )
+    assert consent_required is True

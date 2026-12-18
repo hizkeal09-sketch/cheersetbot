@@ -119,6 +119,10 @@ class User(TimestampMixin, Base):
     terms_accepted_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True), nullable=True
     )
+    privacy_version: Mapped[str | None] = mapped_column(sa.String(32), nullable=True)
+    privacy_acknowledged_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True), nullable=True
+    )
     sensitive_data_consent: Mapped[bool] = mapped_column(
         sa.Boolean, default=False, server_default=sa.false(), nullable=False
     )
@@ -439,4 +443,28 @@ class BroadcastJob(TimestampMixin, Base):
         sa.Integer, default=0, server_default="0", nullable=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+
+class ConsentRecord(Base):
+    """Audit trail of consent actions.
+
+    Records each consent acceptance and withdrawal so that historical consent
+    state can be reconstructed. Columns on the User table track the current
+    state; this table preserves the history.
+    """
+
+    __tablename__ = "consent_records"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    consent_type: Mapped[str] = mapped_column(sa.String(32), nullable=False)
+    policy_version: Mapped[str | None] = mapped_column(sa.String(32), nullable=True)
+    action: Mapped[str] = mapped_column(sa.String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id], lazy="selectin")
 

@@ -11,10 +11,11 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 from app.config import Settings
+from app.database.models import User
 
 logger = logging.getLogger(__name__)
 
-ALLOWED_COMMANDS = {"/start", "/help", "/cancel", "/privacy"}
+ALLOWED_COMMANDS = {"/start", "/help", "/cancel", "/privacy", "/terms"}
 ALLOWED_CALLBACK_PREFIXES = ("reg:", "menu:help", "menu:home")
 
 
@@ -23,6 +24,20 @@ class RegistrationGateMiddleware(BaseMiddleware):
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+
+    def _consent_required(self, user: User) -> bool:
+        """Return True if a registered user needs to (re)accept policies."""
+        if user.consent_withdrawn_at is not None:
+            return True
+        if not user.terms_version or not user.terms_accepted_at:
+            return True
+        if user.terms_version != self.settings.terms_of_service_version:
+            return True
+        if not user.privacy_version or not user.privacy_acknowledged_at:
+            return True
+        if user.privacy_version != self.settings.privacy_policy_version:
+            return True
+        return not user.sensitive_data_consent
 
     async def __call__(
         self,
@@ -35,10 +50,9 @@ class RegistrationGateMiddleware(BaseMiddleware):
         if user is None or tg_user is None:
             return await handler(event, data)
 
-        # If consent was withdrawn, restrict to policy re-acceptance and
-        # account deletion only. Registered users must re-accept before
-        # using dating features again.
-        if user.consent_withdrawn_at is not None:
+        # If consent is missing, withdrawn, or outdated, restrict to policy
+        # re-acceptance and account deletion only.
+        if user.is_registered and self._consent_required(user):
             allowed_commands = {"/start", "/help", "/cancel", "/privacy", "/terms", "/deleteaccount"}
             allowed_callbacks = {
                 "reg:age_ok",
@@ -61,13 +75,13 @@ class RegistrationGateMiddleware(BaseMiddleware):
                 if cb_data.startswith(("reg:", "menu:")) and cb_data in allowed_callbacks:
                     return await handler(event, data)
             text = (
-                "🔄 Your consent was previously withdrawn. "
-                "Please review and accept the policies again to continue.\n\n"
+                "🔄 You need to accept our policies before continuing. "
+                "Please review and accept the Terms of Service and Privacy Policy.\n\n"
                 "Tap /start to restart."
             )
             try:
                 if isinstance(event, CallbackQuery):
-                    await event.answer("Please re-accept the policies to continue.", show_alert=True)
+                    await event.answer("Please accept the policies to continue.", show_alert=True)
                 elif isinstance(event, Message):
                     await event.answer(text)
             except TelegramBadRequest:

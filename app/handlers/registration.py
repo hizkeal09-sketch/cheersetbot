@@ -25,7 +25,7 @@ from app.constants import (
     Preference,
     Religion,
 )
-from app.database.models import User
+from app.database.models import ConsentRecord, User
 from app.keyboards.common import (
     main_menu,
     onboarding_keyboard,
@@ -104,22 +104,25 @@ def _preview(data: dict) -> str:
 
 def _terms_acceptance_text(
     terms_accepted: bool,
+    privacy_accepted: bool,
     sensitive_consent: bool,
     terms_version: str,
     privacy_version: str,
 ) -> str:
     terms_mark = "✅" if terms_accepted else "☐"
+    privacy_mark = "✅" if privacy_accepted else "☐"
     sensitive_mark = "✅" if sensitive_consent else "☐"
     return (
         "📋 <b>Terms &amp; Consent</b>\n\n"
         "Before creating your profile, please review and accept:\n\n"
         f"{terms_mark} <b>I accept the Terms of Service</b> (v{terms_version})\n"
+        f"{privacy_mark} <b>I accept the Privacy Policy</b> (v{privacy_version})\n"
         f"{sensitive_mark} <b>I consent to processing of sensitive personal data</b>\n"
         "(religion and other profile details used for matching)\n\n"
         f"🔒 <a href=\"tg://resolve?domain=Yenefekirbot\">Privacy Policy</a> (v{privacy_version})\n"
-        "📋 <a href=\"tg://resolve?domain=Yenefekirbot\">Terms of Service</a>\n\n"
+        f"📋 <a href=\"tg://resolve?domain=Yenefekirbot\">Terms of Service</a>\n\n"
         "Use /privacy and /terms to read the full documents.\n"
-        "Both checkboxes must be selected before continuing."
+        "All three checkboxes must be selected before continuing."
     )
 
 
@@ -131,12 +134,14 @@ async def _show_terms_acceptance(
         callback,
         _terms_acceptance_text(
             data.get("terms_accepted", False),
+            data.get("privacy_accepted", False),
             data.get("sensitive_data_consent", False),
             terms_of_service_version(),
             privacy_policy_version(),
         ),
         terms_acceptance_keyboard(
             terms_accepted=data.get("terms_accepted", False),
+            privacy_accepted=data.get("privacy_accepted", False),
             sensitive_consent=data.get("sensitive_data_consent", False),
             terms_version=terms_of_service_version(),
             privacy_version=privacy_policy_version(),
@@ -152,6 +157,14 @@ async def cb_terms_accept(callback: CallbackQuery, state: FSMContext) -> None:
     await _show_terms_acceptance(callback, state)
 
 
+@router.callback_query(F.data == "reg:privacy_accept")
+async def cb_privacy_accept(callback: CallbackQuery, state: FSMContext) -> None:
+    """Record acceptance of the Privacy Policy in FSM data."""
+    await answer_callback(callback)
+    await state.update_data(privacy_accepted=True)
+    await _show_terms_acceptance(callback, state)
+
+
 @router.callback_query(F.data == "reg:sensitive_consent")
 async def cb_sensitive_consent(callback: CallbackQuery, state: FSMContext) -> None:
     """Record separate consent for processing of sensitive personal data."""
@@ -164,12 +177,17 @@ async def cb_sensitive_consent(callback: CallbackQuery, state: FSMContext) -> No
 async def cb_terms_continue(
     callback: CallbackQuery, state: FSMContext, session: AsyncSession, user: User
 ) -> None:
-    """Check both consents are given, record to database, and proceed to registration."""
+    """Check all consents are given, record to database, and proceed to registration."""
     await answer_callback(callback)
     data = await state.get_data()
     if not data.get("terms_accepted"):
         await callback.answer(
             "Please accept the Terms of Service before continuing.", show_alert=True
+        )
+        return
+    if not data.get("privacy_accepted"):
+        await callback.answer(
+            "Please accept the Privacy Policy before continuing.", show_alert=True
         )
         return
     if not data.get("sensitive_data_consent"):
@@ -182,9 +200,40 @@ async def cb_terms_continue(
     # Record policy acceptance in the database.
     user.terms_version = terms_of_service_version()
     user.terms_accepted_at = utcnow()
+    user.privacy_version = privacy_policy_version()
+    user.privacy_acknowledged_at = utcnow()
     user.sensitive_data_consent = True
     user.sensitive_data_consent_at = utcnow()
     session.add(user)
+    await session.commit()
+
+    # Audit trail: record each consent action.
+    now = utcnow()
+    session.add_all(
+        [
+            ConsentRecord(
+                user_id=user.id,
+                consent_type="terms",
+                policy_version=terms_of_service_version(),
+                action="accepted",
+                created_at=now,
+            ),
+            ConsentRecord(
+                user_id=user.id,
+                consent_type="privacy",
+                policy_version=privacy_policy_version(),
+                action="accepted",
+                created_at=now,
+            ),
+            ConsentRecord(
+                user_id=user.id,
+                consent_type="sensitive_data",
+                policy_version=privacy_policy_version(),
+                action="accepted",
+                created_at=now,
+            ),
+        ]
+    )
     await session.commit()
 
     await state.set_state(Registration.first_name)
@@ -229,6 +278,7 @@ async def cb_age_ok(
             "Please review and accept the policies again to continue.",
             terms_acceptance_keyboard(
                 terms_accepted=False,
+                privacy_accepted=False,
                 sensitive_consent=False,
                 terms_version=terms_of_service_version(),
                 privacy_version=privacy_policy_version(),
@@ -293,6 +343,16 @@ async def cb_gender(callback: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(StateFilter(Registration.religion), F.data.startswith("reg:religion:"))
 async def cb_religion(callback: CallbackQuery, state: FSMContext) -> None:
     raw = (callback.data or "").split(":")[-1]
+    if raw == "skip":
+        await state.update_data(religion=None)
+        await state.set_state(Registration.city)
+        await answer_callback(callback)
+        await safe_edit(
+            callback,
+            "📍 Which city are you based in?\n\nPick one below, or choose <b>Other city</b> to type it.",
+            city_keyboard(),
+        )
+        return
     try:
         religion = Religion(raw)
     except ValueError:

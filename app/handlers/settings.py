@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.types import InlineKeyboardButton as Btn
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models import User
+from app.database.models import ConsentRecord, User
 from app.keyboards.common import remove_reply_keyboard
 from app.keyboards.settings import (
     blocked_list_keyboard,
@@ -204,7 +204,23 @@ async def cb_withdraw_consent(
     """Withdraw all consent. User must re-accept to use the bot again."""
     await answer_callback(callback)
     user.consent_withdrawn_at = utcnow()
+    # Clear sensitive-data consent so the recorded status accurately reflects
+    # withdrawal. Historical timestamps are preserved for audit purposes.
+    user.sensitive_data_consent = False
+    user.sensitive_data_consent_at = None
     session.add(user)
+    await session.commit()
+
+    # Audit trail: record withdrawal.
+    session.add(
+        ConsentRecord(
+            user_id=user.id,
+            consent_type="all",
+            policy_version=user.terms_version,
+            action="withdrawn",
+            created_at=user.consent_withdrawn_at,
+        )
+    )
     await session.commit()
     await safe_edit(
         callback,
